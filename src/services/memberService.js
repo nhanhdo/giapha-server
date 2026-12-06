@@ -394,13 +394,43 @@ export async function addChild(e, parentId, { member, otherParentId, relationTyp
   return getMemberRow(e, child.id);
 }
 
+async function checkMarriageKinship(e, firstId, secondId) {
+  // Độ sâu 3 trở lên chỉ dùng để phát hiện trực hệ. Giới hạn độ sâu lưu
+  // và UNION giúp truy vấn kết thúc kể cả khi dữ liệu có vòng lặp.
+  const { direct, withinThreeGenerations } = await e.one(
+    `WITH RECURSIVE ancestors (person_id, ancestor_id, depth) AS (
+       SELECT id, id, 0 FROM members WHERE id IN ($1, $2)
+       UNION
+       SELECT a.person_id, pc.parent_id, least(a.depth + 1, 3)
+         FROM ancestors a JOIN parent_child pc ON pc.child_id = a.ancestor_id
+        WHERE pc.relation_type = 'biological'
+     )
+     SELECT EXISTS (
+       SELECT 1 FROM ancestors
+        WHERE (person_id = $1 AND ancestor_id = $2)
+           OR (person_id = $2 AND ancestor_id = $1)
+     ) AS direct,
+     EXISTS (
+       SELECT 1 FROM ancestors a JOIN ancestors b USING (ancestor_id)
+        WHERE a.person_id = $1 AND b.person_id = $2 AND a.depth <= 2 AND b.depth <= 2
+     ) AS within_three_generations`,
+    [firstId, secondId],
+  );
+  if (direct) throw new HttpError(409, 'Không thể nối vợ/chồng giữa hai người cùng huyết thống trực hệ.');
+  if (withinThreeGenerations) {
+    throw new HttpError(409, 'Không thể nối vợ/chồng giữa hai người có họ trong phạm vi ba đời.');
+  }
+}
+
 /** Thêm vợ/chồng (người mới hoặc người đã có trong hệ thống). */
 export async function addSpouse(e, memberId, { member, existingMemberId, marriage = {} }, userId) {
+  if (existingMemberId === memberId) throw new HttpError(400, 'Không thể nối một người với chính mình');
   const self = await getMemberRow(e, memberId);
   let spouse;
   if (existingMemberId) spouse = await getMemberRow(e, existingMemberId);
   else spouse = await createMember(e, member, userId, { isLineage: false, generation: self.generation });
   if (spouse.gender === self.gender) throw new HttpError(400, 'Vợ chồng phải khác giới');
+  if (existingMemberId) await checkMarriageKinship(e, self.id, spouse.id);
 
   const husbandId = self.gender === 'male' ? self.id : spouse.id;
   const wifeId = self.gender === 'female' ? self.id : spouse.id;
@@ -415,10 +445,12 @@ export async function addSpouse(e, memberId, { member, existingMemberId, marriag
   }
   const mar = await e.one(
     `INSERT INTO marriages (husband_id, wife_id, wife_rank, marriage_order, status, start_date, start_year, end_date, note)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+     ON CONFLICT (husband_id, wife_id) DO NOTHING RETURNING *`,
     [husbandId, wifeId, marriage.wifeRank, marriage.marriageOrder, marriage.status ?? 'married',
      marriage.startDate ?? null, marriage.startYear ?? null, marriage.endDate ?? null, marriage.note ?? null],
   );
+  if (!mar) throw new HttpError(409, 'Hai người đã có quan hệ vợ chồng trong gia phả');
   await audit(e, userId, 'marriage.create', 'marriage', mar.id, null, mar);
   return { spouse, marriage: mar };
 }
