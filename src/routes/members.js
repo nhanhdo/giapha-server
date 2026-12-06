@@ -4,7 +4,7 @@ import { db, tx } from '../db/pool.js';
 import { requirePerm, requireRead } from '../middleware/auth.js';
 import { intParam } from '../utils/http.js';
 import {
-  addChild, addChildSchema, addSpouse, addSpouseSchema, createMember, deleteMember, getMemberDetail,
+  addChild, addChildSchema, addRootParent, addSpouse, addSpouseSchema, createMember, deleteMember, getMemberDetail,
   getTree, memberCreateSchema, memberUpdateSchema, updateMember,
 } from '../services/memberService.js';
 import { isInUserScope } from '../services/scopeService.js';
@@ -83,6 +83,12 @@ r.delete('/members/:id', requirePerm('member:write'), async (req, res) => {
 r.post('/members/:id/children', requirePerm('member:write'), async (req, res) => {
   const body = addChildSchema.parse(req.body);
   res.status(201).json(await tx((e) => addChild(e, intParam(req.params.id), body, req.user.id)));
+});
+
+r.post('/members/:id/parent', requirePerm('member:write'), async (req, res) => {
+  const childId = intParam(req.params.id);
+  const member = memberCreateSchema.parse(req.body);
+  res.status(201).json(await tx((e) => addRootParent(e, childId, member, req.user.id)));
 });
 
 // POST /api/members/:id/spouses { member | existingMemberId, marriage: { wifeRank, marriageOrder, status, ... } }

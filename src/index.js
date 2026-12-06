@@ -54,8 +54,7 @@ if (process.env.AUTO_MIGRATE !== 'false') {
 const server = app.listen(config.port, '0.0.0.0', () => {
   console.log(`🏯 Gia phả API chạy tại cổng ${config.port} (${config.isProd ? 'production' : 'development'})`);
   console.log(`   CORS cho phép: ${config.corsOrigins.join(', ')}`);
-  if (config.isProd && config.corsOrigins.every((o) => o.includes('localhost')))
-    console.warn('[config] CORS_ORIGIN vẫn là localhost – frontend trên Vercel sẽ bị chặn. Hãy đặt CORS_ORIGIN=https://<app>.vercel.app');
+
 });
 
 // Tắt êm khi Railway redeploy (SIGTERM): ngừng nhận request mới, chờ request đang chạy xong rồi đóng kết nối DB

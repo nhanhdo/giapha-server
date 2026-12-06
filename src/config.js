@@ -1,4 +1,9 @@
 const isProd = process.env.NODE_ENV === 'production';
+const siteOrigins = ['https://giaphadotoc.com', 'https://www.giaphadotoc.com'];
+const configuredOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 
 export const config = {
   isProd,
@@ -10,10 +15,7 @@ export const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   readAccess: process.env.READ_ACCESS || 'members', // 'public' = ai cũng xem được
   // Danh sách origin, phân cách bằng dấu phẩy. Hỗ trợ wildcard: https://giapha-*.vercel.app
-  corsOrigins: (process.env.CORS_ORIGIN || 'http://localhost:5173')
-    .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
-    .filter(Boolean),
+  corsOrigins: [...new Set([...configuredOrigins, ...(isProd ? siteOrigins : [])])],
   clanName: process.env.CLAN_NAME || 'Họ Đỗ',
 };
 

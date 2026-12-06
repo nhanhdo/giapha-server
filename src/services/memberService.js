@@ -342,6 +342,35 @@ export async function linkParent(e, { parentId, childId, relationType = 'biologi
   );
 }
 
+/** Create a parent above an existing root in the caller's transaction. */
+export async function addRootParent(e, childId, member, userId) {
+  const child = await e.one(
+    'SELECT is_lineage, lineage_parent_id, generation FROM members WHERE id = $1 FOR UPDATE',
+    [childId],
+  );
+  if (!child) throw new HttpError(404, 'Không tìm thấy thành viên');
+  if (!child.isLineage || child.lineageParentId != null) {
+    throw new HttpError(409, 'Chỉ có thể bổ sung cha/mẹ cho người đang ở gốc cây.');
+  }
+
+  const role = member.gender === 'male' ? 'father' : 'mother';
+  const existingParent = await e.one(
+    "SELECT parent_id FROM parent_child WHERE child_id = $1 AND parent_role = $2 AND relation_type = 'biological'",
+    [childId, role],
+  );
+  if (existingParent) {
+    throw new HttpError(409, 'Người này đã có hồ sơ cha/mẹ ruột tương ứng. Hãy kiểm tra quan hệ hiện có.');
+  }
+
+  const parent = await createMember(e, member, userId, {
+    isLineage: true,
+    generation: Math.max(1, child.generation - 1),
+  });
+  await linkParent(e, { parentId: parent.id, childId });
+  await updateMember(e, childId, { lineageParentId: parent.id }, userId);
+  return parent;
+}
+
 /** Thêm con: tạo thành viên mới, gắn vào cây theo cha/mẹ thuộc dòng tộc, tạo quan hệ với cả cha và mẹ. */
 export async function addChild(e, parentId, { member, otherParentId, relationType }, userId) {
   const parent = await getMemberRow(e, parentId);
