@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { v2 as cloudinary } from 'cloudinary';
 import { db, tx } from '../db/pool.js';
 import { z } from 'zod';
 import { fillDatePair, parseISO } from '../shared/lunar.js';
@@ -458,7 +457,7 @@ export async function addSpouse(e, memberId, { member, existingMemberId, marriag
   return { spouse, marriage: mar };
 }
 
-async function deleteAvatarAsset(publicId) {
+async function deleteAvatarAsset(cloudinary, publicId) {
   try {
     await cloudinary.uploader.destroy(publicId, { type: 'authenticated', invalidate: true, timeout: 8000 });
   } catch {
@@ -467,8 +466,16 @@ async function deleteAvatarAsset(publicId) {
 }
 
 export async function saveMemberAvatar(id, { image, consent }, userId) {
-  const { cloud_name: cloudName, api_key: apiKey, api_secret: apiSecret } = cloudinary.config();
-  if (!cloudName || !apiKey || !apiSecret) throw new HttpError(503, 'Máy chủ chưa cấu hình Cloudinary.');
+  let cloudinary;
+  let cloudName;
+  try {
+    ({ v2: cloudinary } = (await import('cloudinary')).default);
+    const { cloud_name, api_key, api_secret } = cloudinary.config();
+    if (!cloud_name || !api_key || !api_secret) throw new Error();
+    cloudName = cloud_name;
+  } catch {
+    throw new HttpError(503, 'Máy chủ chưa cấu hình CLOUDINARY_URL hợp lệ.');
+  }
   const prefix = `giapha/avatars/${id}-`;
   const publicId = prefix + randomUUID();
   const checkMember = (row) => {
@@ -490,7 +497,7 @@ export async function saveMemberAvatar(id, { image, consent }, userId) {
       timeout: 12000,
     });
   } catch {
-    await deleteAvatarAsset(publicId);
+    await deleteAvatarAsset(cloudinary, publicId);
     throw new HttpError(502, 'Chưa tải được ảnh lên Cloudinary. Vui lòng thử lại.');
   }
 
@@ -510,13 +517,13 @@ export async function saveMemberAvatar(id, { image, consent }, userId) {
       return row.avatarUrl;
     });
   } catch (error) {
-    await deleteAvatarAsset(publicId);
+    await deleteAvatarAsset(cloudinary, publicId);
     throw error;
   }
 
   const previousId = previousUrl?.startsWith(`https://res.cloudinary.com/${cloudName}/image/authenticated/`)
     ? previousUrl.match(/\/(giapha\/avatars\/\d+-[a-f0-9-]{36})\.jpg$/)?.[1]
     : null;
-  if (previousId?.startsWith(prefix)) await deleteAvatarAsset(previousId);
+  if (previousId?.startsWith(prefix)) await deleteAvatarAsset(cloudinary, previousId);
   return { avatarUrl };
 }
