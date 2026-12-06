@@ -11,7 +11,7 @@ r.use(requirePerm('user:manage'));
 const COLS = `u.id, u.username, u.display_name, u.role, u.member_id, u.is_active, u.last_login_at, u.created_at, m.full_name AS member_name`;
 
 r.get('/', async (_req, res) => {
-  res.json(await db.q(`SELECT ${COLS} FROM users u LEFT JOIN members m ON m.id = u.member_id ORDER BY u.role, u.username`));
+  res.json(await db.q(`SELECT ${COLS} FROM users u LEFT JOIN members m ON m.id = u.member_id WHERE u.deleted_at IS NULL ORDER BY u.role, u.username`));
 });
 
 const schema = z.object({
@@ -54,9 +54,28 @@ r.patch('/:id', async (req, res) => {
   }
   if (!sets.length) throw new HttpError(400, 'Không có gì để cập nhật');
   vals.push(id);
-  const row = await db.one(`UPDATE users SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING id`, vals);
+  const row = await db.one(`UPDATE users SET ${sets.join(', ')} WHERE id = $${vals.length} AND deleted_at IS NULL RETURNING id`, vals);
   if (!row) throw new HttpError(404, 'Không tìm thấy tài khoản');
   res.json(row);
+});
+
+r.delete('/:id', async (req, res) => {
+  const id = intParam(req.params.id);
+  if (id === req.user.id) throw new HttpError(400, 'Không thể xóa tài khoản của chính mình');
+
+  const row = await db.one(
+    `WITH locked_users AS (
+       SELECT id, role, is_active, deleted_at
+       FROM users WHERE id IN ($1, $2) ORDER BY id FOR UPDATE
+     )
+     UPDATE users SET deleted_at = now(), is_active = false, auth_version = auth_version + 1
+     WHERE id = (SELECT id FROM locked_users WHERE id = $1 AND deleted_at IS NULL)
+       AND EXISTS (SELECT 1 FROM locked_users WHERE id = $2 AND role = 'admin' AND is_active AND deleted_at IS NULL)
+     RETURNING id`,
+    [id, req.user.id],
+  );
+  if (!row) throw new HttpError(404, 'Không tìm thấy tài khoản có thể xóa');
+  res.sendStatus(204);
 });
 
 export default r;
