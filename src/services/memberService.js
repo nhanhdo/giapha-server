@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { v2 as cloudinary } from 'cloudinary';
+import { db, tx } from '../db/pool.js';
 import { z } from 'zod';
 import { fillDatePair, parseISO } from '../shared/lunar.js';
 import { HttpError } from '../utils/http.js';
@@ -453,4 +456,67 @@ export async function addSpouse(e, memberId, { member, existingMemberId, marriag
   if (!mar) throw new HttpError(409, 'Hai người đã có quan hệ vợ chồng trong gia phả');
   await audit(e, userId, 'marriage.create', 'marriage', mar.id, null, mar);
   return { spouse, marriage: mar };
+}
+
+async function deleteAvatarAsset(publicId) {
+  try {
+    await cloudinary.uploader.destroy(publicId, { type: 'authenticated', invalidate: true, timeout: 8000 });
+  } catch {
+    console.warn('Không thể dọn ảnh đại diện Cloudinary:', publicId);
+  }
+}
+
+export async function saveMemberAvatar(id, { image, consent }, userId) {
+  const { cloud_name: cloudName, api_key: apiKey, api_secret: apiSecret } = cloudinary.config();
+  if (!cloudName || !apiKey || !apiSecret) throw new HttpError(503, 'Máy chủ chưa cấu hình Cloudinary.');
+  const prefix = `giapha/avatars/${id}-`;
+  const publicId = prefix + randomUUID();
+  const checkMember = (row) => {
+    if (!row) throw new HttpError(404, 'Không tìm thấy thành viên');
+    if (row.isAlive && !consent) throw new HttpError(400, 'Cần xác nhận thành viên đã đồng ý đăng ảnh.');
+  };
+  checkMember(await db.one('SELECT is_alive FROM members WHERE id = $1', [id]));
+
+  let uploaded;
+  try {
+    uploaded = await cloudinary.uploader.upload(image, {
+      public_id: publicId,
+      type: 'authenticated',
+      resource_type: 'image',
+      allowed_formats: ['jpg'],
+      format: 'jpg',
+      transformation: [{ width: 480, height: 480, crop: 'limit' }],
+      overwrite: false,
+      timeout: 12000,
+    });
+  } catch {
+    await deleteAvatarAsset(publicId);
+    throw new HttpError(502, 'Chưa tải được ảnh lên Cloudinary. Vui lòng thử lại.');
+  }
+
+  const avatarUrl = cloudinary.url(publicId, {
+    type: 'authenticated',
+    secure: true,
+    sign_url: true,
+    version: uploaded.version,
+    format: 'jpg',
+  });
+  let previousUrl;
+  try {
+    previousUrl = await tx(async (e) => {
+      const row = await e.one('SELECT avatar_url, is_alive FROM members WHERE id = $1 FOR UPDATE', [id]);
+      checkMember(row);
+      await updateMember(e, id, { avatarUrl }, userId);
+      return row.avatarUrl;
+    });
+  } catch (error) {
+    await deleteAvatarAsset(publicId);
+    throw error;
+  }
+
+  const previousId = previousUrl?.startsWith(`https://res.cloudinary.com/${cloudName}/image/authenticated/`)
+    ? previousUrl.match(/\/(giapha\/avatars\/\d+-[a-f0-9-]{36})\.jpg$/)?.[1]
+    : null;
+  if (previousId?.startsWith(prefix)) await deleteAvatarAsset(previousId);
+  return { avatarUrl };
 }

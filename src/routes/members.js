@@ -5,7 +5,7 @@ import { requirePerm, requireRead } from '../middleware/auth.js';
 import { intParam } from '../utils/http.js';
 import {
   addChild, addChildSchema, addRootParent, addSpouse, addSpouseSchema, createMember, deleteMember, getMemberDetail,
-  getTree, memberCreateSchema, memberUpdateSchema, updateMember,
+  getTree, memberCreateSchema, memberUpdateSchema, saveMemberAvatar, updateMember,
 } from '../services/memberService.js';
 import { isInUserScope } from '../services/scopeService.js';
 
@@ -71,6 +71,16 @@ r.post('/members', requirePerm('member:write'), async (req, res) => {
 r.patch('/members/:id', requirePerm('member:write'), async (req, res) => {
   const data = memberUpdateSchema.parse(req.body);
   res.json(await tx((e) => updateMember(e, intParam(req.params.id), data, req.user.id)));
+});
+
+const avatarSchema = z.object({
+  image: z.string().max(800_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/, 'Ảnh đại diện phải ở định dạng JPEG'),
+  consent: z.boolean().default(false),
+});
+
+r.put('/members/:id/avatar', requirePerm('member:write'), async (req, res) => {
+  const body = avatarSchema.parse(req.body);
+  res.json(await saveMemberAvatar(intParam(req.params.id), body, req.user.id));
 });
 
 // DELETE /api/members/:id – chặn nếu còn con cháu

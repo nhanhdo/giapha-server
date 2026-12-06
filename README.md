@@ -46,6 +46,7 @@ Tài khoản mẫu: `tocTruong / Admin@123` (Tộc trưởng) · `thuKy / ThuKy@
    | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (tham chiếu tới DB qua mạng nội bộ, không cần SSL) |
    | `NODE_ENV` | `production` |
    | `JWT_SECRET` | chuỗi ngẫu nhiên dài, vd lấy từ `openssl rand -hex 32` (**bắt buộc**: thiếu thì server không khởi động) |
+   | `CLOUDINARY_URL` | API Environment Variable từ Cloudinary Console, dùng để tải ảnh thành viên |
    | `CORS_ORIGIN` | `https://<ten-app>.vercel.app,https://<ten-app>-*.vercel.app` (mục thứ hai cho các bản preview) |
    | `CLAN_NAME` | `Họ Đỗ` |
    | `READ_ACCESS` | mặc định `members` (bắt đăng nhập); `public` nếu muốn ai cũng xem được |
