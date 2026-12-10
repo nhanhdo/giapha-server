@@ -40,7 +40,7 @@ r.post('/', requirePerm('branch:write'), async (req, res) => {
 });
 
 r.patch('/:id', requirePerm('branch:write'), async (req, res) => {
-  const b = schema.partial().parse(req.body);
+  const b = schema.partial().extend({ sortOrder: z.number().int().optional() }).parse(req.body);
   const row = await db.one(
     `UPDATE branches SET name = coalesce($2, name), founder_id = coalesce($3, founder_id),
             parent_id = CASE WHEN $6 THEN $4 ELSE parent_id END,

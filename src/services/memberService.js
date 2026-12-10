@@ -65,7 +65,7 @@ export const addSpouseSchema = z
   .object({
     member: memberCreateSchema.optional(),
     existingMemberId: opt(z.coerce.number().int()),
-    marriage: marriageSchema.default({}),
+    marriage: marriageSchema.prefault({}),
   })
   .refine((v) => v.member || v.existingMemberId, 'Cần member hoặc existingMemberId');
 
@@ -457,6 +457,64 @@ export async function addSpouse(e, memberId, { member, existingMemberId, marriag
   return { spouse, marriage: mar };
 }
 
+const assetIdPattern = /^giapha\/avatars\/([1-9]\d*)-[0-9a-f-]{36}$/;
+const legacyAvatarPattern = /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/authenticated\/(?:s--[\w-]+--\/)?(?:v\d+\/)?(giapha\/avatars\/[1-9]\d*-[0-9a-f-]{36})\.jpg$/;
+
+export function managedAvatarId(value, memberId) {
+  if (typeof value !== 'string') return null;
+  const assetId = value.startsWith('cloudinary:') ? value.slice('cloudinary:'.length) : value.match(legacyAvatarPattern)?.[1];
+  return assetId?.match(assetIdPattern)?.[1] === String(memberId) ? assetId : null;
+}
+
+// Keep the signed Cloudinary URL out of responses, including for older rows.
+export function protectAvatarUrls(value) {
+  if (Array.isArray(value)) {
+    value.forEach(protectAvatarUrls);
+  } else if (value && typeof value === 'object') {
+    const avatarId = value.avatarUrl?.match?.(legacyAvatarPattern)?.[1] ?? (
+      typeof value.avatarUrl === 'string' && value.avatarUrl.startsWith('cloudinary:') ? value.avatarUrl.slice('cloudinary:'.length) : null
+    );
+    if (avatarId) {
+      value.avatarUrl = managedAvatarId(value.avatarUrl, value.id) ? `/api/members/${value.id}/avatar` : null;
+    }
+    Object.values(value).forEach(protectAvatarUrls);
+  }
+  return value;
+}
+
+async function loadCloudinary() {
+  try {
+    const { v2 } = (await import('cloudinary')).default;
+    const { cloud_name, api_key, api_secret } = v2.config();
+    if (cloud_name && api_key && api_secret) return v2;
+  } catch {
+    // Cloudinary settings must not affect the rest of the API.
+  }
+  throw new HttpError(503, 'Máy chủ chưa cấu hình CLOUDINARY_URL hợp lệ.');
+}
+
+export async function readMemberAvatar(id) {
+  const member = await db.one('SELECT avatar_url FROM members WHERE id = $1', [id]);
+  const assetId = managedAvatarId(member?.avatarUrl, id);
+  if (!assetId) throw new HttpError(404, 'Không tìm thấy ảnh đại diện');
+
+  const cloudinary = await loadCloudinary();
+  const url = cloudinary.utils.private_download_url(assetId, 'jpg', {
+    type: 'authenticated',
+    expires_at: Math.floor(Date.now() / 1000) + 60,
+    attachment: false,
+  });
+  try {
+    const image = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (image.status === 404) throw new HttpError(404, 'Không tìm thấy ảnh đại diện');
+    if (!image.ok || !image.headers.get('content-type')?.startsWith('image/jpeg')) throw new Error();
+    return Buffer.from(await image.arrayBuffer());
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(502, 'Chưa tải được ảnh đại diện.');
+  }
+}
+
 async function deleteAvatarAsset(cloudinary, publicId) {
   try {
     await cloudinary.uploader.destroy(publicId, { type: 'authenticated', invalidate: true, timeout: 8000 });
@@ -466,16 +524,7 @@ async function deleteAvatarAsset(cloudinary, publicId) {
 }
 
 export async function saveMemberAvatar(id, { image, consent }, userId) {
-  let cloudinary;
-  let cloudName;
-  try {
-    ({ v2: cloudinary } = (await import('cloudinary')).default);
-    const { cloud_name, api_key, api_secret } = cloudinary.config();
-    if (!cloud_name || !api_key || !api_secret) throw new Error();
-    cloudName = cloud_name;
-  } catch {
-    throw new HttpError(503, 'Máy chủ chưa cấu hình CLOUDINARY_URL hợp lệ.');
-  }
+  const cloudinary = await loadCloudinary();
   const prefix = `giapha/avatars/${id}-`;
   const publicId = prefix + randomUUID();
   const checkMember = (row) => {
@@ -484,9 +533,8 @@ export async function saveMemberAvatar(id, { image, consent }, userId) {
   };
   checkMember(await db.one('SELECT is_alive FROM members WHERE id = $1', [id]));
 
-  let uploaded;
   try {
-    uploaded = await cloudinary.uploader.upload(image, {
+    await cloudinary.uploader.upload(image, {
       public_id: publicId,
       type: 'authenticated',
       resource_type: 'image',
@@ -501,13 +549,7 @@ export async function saveMemberAvatar(id, { image, consent }, userId) {
     throw new HttpError(502, 'Chưa tải được ảnh lên Cloudinary. Vui lòng thử lại.');
   }
 
-  const avatarUrl = cloudinary.url(publicId, {
-    type: 'authenticated',
-    secure: true,
-    sign_url: true,
-    version: uploaded.version,
-    format: 'jpg',
-  });
+  const avatarUrl = `cloudinary:${publicId}`;
   let previousUrl;
   try {
     previousUrl = await tx(async (e) => {
@@ -521,9 +563,7 @@ export async function saveMemberAvatar(id, { image, consent }, userId) {
     throw error;
   }
 
-  const previousId = previousUrl?.startsWith(`https://res.cloudinary.com/${cloudName}/image/authenticated/`)
-    ? previousUrl.match(/\/(giapha\/avatars\/\d+-[a-f0-9-]{36})\.jpg$/)?.[1]
-    : null;
-  if (previousId?.startsWith(prefix)) await deleteAvatarAsset(cloudinary, previousId);
-  return { avatarUrl };
+  const previousId = managedAvatarId(previousUrl, id);
+  if (previousId) await deleteAvatarAsset(cloudinary, previousId);
+  return { avatarUrl: `/api/members/${id}/avatar?v=${publicId.split('/').at(-1)}` };
 }

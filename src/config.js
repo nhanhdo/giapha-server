@@ -1,6 +1,6 @@
 const isProd = process.env.NODE_ENV === 'production';
 const siteOrigins = ['https://giaphadotoc.com', 'https://www.giaphadotoc.com'];
-const configuredOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
+const configuredOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
   .split(',')
   .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);

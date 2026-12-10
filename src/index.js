@@ -12,6 +12,7 @@ import branchRoutes from './routes/branches.js';
 import suggestionRoutes from './routes/suggestions.js';
 import featureRoutes from './routes/features.js';
 import userRoutes from './routes/users.js';
+import { protectAvatarUrls } from './services/memberService.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -22,12 +23,18 @@ app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'private, no-store');
   if (config.isProd) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
 app.use(cors({ origin: (origin, cb) => cb(null, isAllowedOrigin(origin)), credentials: false, maxAge: 600 }));
 app.use(express.json({ limit: '2mb' }));
 app.use(authOptional);
+app.use('/api', (_req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = (body) => json(protectAvatarUrls(body));
+  next();
+});
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, clanName: config.clanName, readAccess: config.readAccess }));
 app.use('/api/auth', authRoutes);

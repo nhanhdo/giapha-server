@@ -34,7 +34,10 @@ r.post('/', async (req, res) => {
 
 r.patch('/:id', async (req, res) => {
   const id = intParam(req.params.id);
-  const b = schema.partial().parse(req.body);
+  const b = schema.partial().extend({
+    role: z.enum(['admin', 'secretary', 'member']).optional(),
+    isActive: z.boolean().optional(),
+  }).parse(req.body);
   if (id === req.user.id && (b.role && b.role !== 'admin' || b.isActive === false))
     throw new HttpError(400, 'Không thể tự hạ quyền hoặc khóa tài khoản của chính mình');
   const map = { username: 'username', displayName: 'display_name', role: 'role', memberId: 'member_id', isActive: 'is_active' };

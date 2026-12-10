@@ -5,7 +5,7 @@ import { requirePerm, requireRead } from '../middleware/auth.js';
 import { intParam } from '../utils/http.js';
 import {
   addChild, addChildSchema, addRootParent, addSpouse, addSpouseSchema, createMember, deleteMember, getMemberDetail,
-  getTree, memberCreateSchema, memberUpdateSchema, saveMemberAvatar, updateMember,
+  getTree, memberCreateSchema, memberUpdateSchema, readMemberAvatar, saveMemberAvatar, updateMember,
 } from '../services/memberService.js';
 import { isInUserScope } from '../services/scopeService.js';
 
@@ -76,6 +76,11 @@ r.patch('/members/:id', requirePerm('member:write'), async (req, res) => {
 const avatarSchema = z.object({
   image: z.string().max(800_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/, 'Ảnh đại diện phải ở định dạng JPEG'),
   consent: z.boolean().default(false),
+});
+
+r.get('/members/:id/avatar', requireRead, async (req, res) => {
+  const image = await readMemberAvatar(intParam(req.params.id));
+  res.type('jpeg').send(image);
 });
 
 r.put('/members/:id/avatar', requirePerm('member:write'), async (req, res) => {

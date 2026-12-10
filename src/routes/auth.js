@@ -1,11 +1,16 @@
 import { Router } from 'express';
+import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db } from '../db/pool.js';
-import { requireAuth, signToken, PERMISSIONS } from '../middleware/auth.js';
+import { requireAuth, signToken, revokeSession, SESSION_COOKIE, sessionCookieOptions, PERMISSIONS } from '../middleware/auth.js';
 import { HttpError } from '../utils/http.js';
 
 const r = Router();
+r.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 
 const publicUser = (u) => ({
   id: u.id,
@@ -43,7 +48,10 @@ setInterval(() => {
 
 // POST /api/auth/login { username, password }
 r.post('/login', async (req, res) => {
-  const { username, password } = z.object({ username: z.string().min(1).max(100), password: z.string().min(1).max(200) }).parse(req.body);
+  const { username, password, remember, session } = z.object({
+    username: z.string().min(1).max(100), password: z.string().min(1).max(200),
+    remember: z.boolean().optional(), session: z.literal('cookie').optional(),
+  }).parse(req.body);
   const ipKey = `ip:${req.ip}`;
   const pairKey = `pair:${req.ip}:${username.toLowerCase()}`;
   const wait = Math.max(blockedFor(pairKey, LIMITS.pair), blockedFor(ipKey, LIMITS.ip));
@@ -59,7 +67,27 @@ r.post('/login', async (req, res) => {
   }
   failures.delete(pairKey);
   await db.q(`UPDATE users SET last_login_at = now() WHERE id = $1`, [u.id]);
-  res.json({ token: signToken(u), user: publicUser(u) });
+  const token = signToken(u);
+  if (session === 'cookie') {
+    const options = remember ? { ...sessionCookieOptions, expires: new Date(jwt.decode(token).exp * 1000) } : sessionCookieOptions;
+    res.cookie(SESSION_COOKIE, token, options);
+    return res.json({ user: publicUser(u) });
+  }
+  res.json({ token, user: publicUser(u) });
+});
+
+r.post('/logout', async (req, res) => {
+  if (req.session) await revokeSession(req.session);
+  res.clearCookie(SESSION_COOKIE, sessionCookieOptions).status(204).end();
+});
+
+r.post('/calendar-token', requireAuth, async (req, res) => {
+  const user = await db.one(
+    'UPDATE users SET calendar_token = gen_random_uuid() WHERE id = $1 AND is_active AND auth_version = $2 RETURNING calendar_token',
+    [req.user.id, req.user.authVersion],
+  );
+  if (!user) throw new HttpError(401, 'Phiên đăng nhập không còn hiệu lực');
+  res.json(user);
 });
 
 // GET /api/auth/me

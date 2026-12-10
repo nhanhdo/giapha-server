@@ -13,7 +13,7 @@ const r = Router();
 const payloadSchemas = {
   update_member: z.object({ changes: memberFields.partial().refine((c) => Object.keys(c).length > 0, 'Chưa có thay đổi nào') }),
   add_child: addChildSchema,
-  add_spouse: z.object({ member: memberCreateSchema, marriage: marriageSchema.default({}) }),
+  add_spouse: z.object({ member: memberCreateSchema, marriage: marriageSchema.prefault({}) }),
   other: z.object({ text: z.string().min(1).max(5000) }),
 };
 

@@ -47,6 +47,7 @@ r.get('/memorials/upcoming', requireRead, async (req, res) => {
  * (nhắc trước 7 ngày và 1 ngày).
  */
 r.get('/memorials/calendar.ics', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   if (config.readAccess !== 'public') {
     const token = z.string().uuid().safeParse(req.query.token);
     const u = token.success ? await db.one(`SELECT id FROM users WHERE calendar_token = $1 AND is_active`, [token.data]) : null;
