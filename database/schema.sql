@@ -173,6 +173,18 @@ CREATE INDEX IF NOT EXISTS idx_revoked_sessions_expiry ON revoked_sessions (expi
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
+-- Metadata for private backup files stored outside PostgreSQL.
+CREATE TABLE IF NOT EXISTS genealogy_backups (
+  id UUID PRIMARY KEY,
+  asset_id TEXT NOT NULL UNIQUE,
+  filename TEXT NOT NULL,
+  size_bytes BIGINT NOT NULL CHECK (size_bytes > 0),
+  created_at TIMESTAMPTZ NOT NULL,
+  created_by INT REFERENCES users(id) ON DELETE SET NULL,
+  scheduled_for DATE UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_genealogy_backups_created ON genealogy_backups (created_at DESC, id DESC);
+
 -- Đề xuất chỉnh sửa (thành viên gửi – quản trị viên duyệt)
 CREATE TABLE IF NOT EXISTS edit_suggestions (
   id               BIGSERIAL PRIMARY KEY,

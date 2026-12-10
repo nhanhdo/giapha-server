@@ -10,7 +10,7 @@ import memberRoutes from './routes/members.js';
 import relationshipRoutes from './routes/relationships.js';
 import branchRoutes from './routes/branches.js';
 import suggestionRoutes from './routes/suggestions.js';
-import featureRoutes from './routes/features.js';
+import featureRoutes, { startBackupSchedule } from './routes/features.js';
 import userRoutes from './routes/users.js';
 import { protectAvatarUrls } from './services/memberService.js';
 
@@ -58,6 +58,7 @@ if (process.env.AUTO_MIGRATE !== 'false') {
   }
 }
 
+const stopBackupSchedule = startBackupSchedule();
 const server = app.listen(config.port, '0.0.0.0', () => {
   console.log(`🏯 Gia phả API chạy tại cổng ${config.port} (${config.isProd ? 'production' : 'development'})`);
   console.log(`   CORS cho phép: ${config.corsOrigins.join(', ')}`);
@@ -70,6 +71,7 @@ for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, () => {
     if (closing) return;
     closing = true;
+    stopBackupSchedule();
     console.log(`Nhận ${sig} – đang tắt máy chủ…`);
     server.close(async () => {
       await pool.end().catch(() => {});

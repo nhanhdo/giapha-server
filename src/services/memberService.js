@@ -507,7 +507,7 @@ export function protectAvatarUrls(value) {
   return value;
 }
 
-async function loadCloudinary() {
+export async function loadCloudinary() {
   try {
     const { v2 } = (await import('cloudinary')).default;
     const { cloud_name, api_key, api_secret } = v2.config();

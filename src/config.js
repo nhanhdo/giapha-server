@@ -16,6 +16,9 @@ export const config = {
   readAccess: process.env.READ_ACCESS || 'members', // 'public' = ai cũng xem được
   // Danh sách origin, phân cách bằng dấu phẩy. Hỗ trợ wildcard: https://giapha-*.vercel.app
   corsOrigins: [...new Set([...configuredOrigins, ...(isProd ? siteOrigins : [])])],
+  backupAutoEnabled: process.env.BACKUP_AUTO_ENABLED === 'true' || (
+    isProd && Boolean(process.env.CLOUDINARY_URL) && process.env.BACKUP_AUTO_ENABLED !== 'false'
+  ),
   clanName: process.env.CLAN_NAME || 'Họ Đỗ',
 };
 
