@@ -10,7 +10,7 @@ import memberRoutes from './routes/members.js';
 import relationshipRoutes from './routes/relationships.js';
 import branchRoutes from './routes/branches.js';
 import suggestionRoutes from './routes/suggestions.js';
-import featureRoutes, { startBackupSchedule } from './routes/features.js';
+import featureRoutes, { backupRestoreRoutes, startBackupSchedule } from './routes/features.js';
 import userRoutes from './routes/users.js';
 import { protectAvatarUrls } from './services/memberService.js';
 
@@ -28,8 +28,9 @@ app.use((_req, res, next) => {
   next();
 });
 app.use(cors({ origin: (origin, cb) => cb(null, isAllowedOrigin(origin)), credentials: false, maxAge: 600 }));
-app.use(express.json({ limit: '2mb' }));
 app.use(authOptional);
+app.use('/api/backup', backupRestoreRoutes);
+app.use(express.json({ limit: '2mb' }));
 app.use('/api', (_req, res, next) => {
   const json = res.json.bind(res);
   res.json = (body) => json(protectAvatarUrls(body));

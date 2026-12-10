@@ -183,6 +183,7 @@ CREATE TABLE IF NOT EXISTS genealogy_backups (
   created_by INT REFERENCES users(id) ON DELETE SET NULL,
   scheduled_for DATE UNIQUE
 );
+ALTER TABLE genealogy_backups ADD COLUMN IF NOT EXISTS inline_contents JSONB;
 CREATE INDEX IF NOT EXISTS idx_genealogy_backups_created ON genealogy_backups (created_at DESC, id DESC);
 
 -- Đề xuất chỉnh sửa (thành viên gửi – quản trị viên duyệt)

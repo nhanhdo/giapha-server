@@ -18,6 +18,7 @@ export const PERMISSIONS = {
   'branch:write': ['admin', 'secretary'],
   'user:manage': ['admin'],
   'backup:download': ['admin', 'secretary'],
+  'backup:restore': ['admin'],
 };
 
 export const can = (user, perm) => !!user && PERMISSIONS[perm]?.includes(user.role);

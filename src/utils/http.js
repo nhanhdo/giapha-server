@@ -19,6 +19,8 @@ export const intParam = (v, name = 'id') => {
 
 // Express 5 tự chuyển lỗi của async handler vào đây
 export function errorHandler(err, req, res, _next) {
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Dữ liệu gửi lên vượt quá dung lượng cho phép.' });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Không đọc được dữ liệu JSON.' });
   if (err instanceof ZodError) {
     return res.status(400).json({ error: 'Dữ liệu không hợp lệ', details: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) });
   }
