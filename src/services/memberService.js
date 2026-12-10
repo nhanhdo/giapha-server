@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { db, tx } from '../db/pool.js';
+import { db, toCamel, tx } from '../db/pool.js';
 import { z } from 'zod';
 import { fillDatePair, parseISO } from '../shared/lunar.js';
 import { HttpError } from '../utils/http.js';
@@ -246,46 +246,71 @@ const BRIEF = `m.id, m.full_name, m.gender, m.is_alive, m.generation, m.birth_ye
 
 /** Chi tiết 1 thành viên: cha mẹ, vợ/chồng, con (nhóm theo cuộc hôn nhân), anh chị em, chi/nhánh. */
 export async function getMemberDetail(e, id) {
-  const member = await getMemberRow(e, id);
-  const [parents, spouses, children, siblings, branch, ancestors] = await Promise.all([
-    e.q(
-      `SELECT ${BRIEF}, pc.parent_role, pc.relation_type
-         FROM parent_child pc JOIN members m ON m.id = pc.parent_id
-        WHERE pc.child_id = $1 ORDER BY pc.parent_role`,
-      [id],
-    ),
-    e.q(
-      `SELECT ${BRIEF}, g.id AS marriage_id, g.wife_rank, g.marriage_order, g.status AS marriage_status,
-              g.start_year, g.start_date, g.end_date, g.note AS marriage_note
-         FROM marriages g JOIN members m ON m.id = CASE WHEN g.husband_id = $1 THEN g.wife_id ELSE g.husband_id END
-        WHERE $1 IN (g.husband_id, g.wife_id)
-        ORDER BY g.marriage_order, g.wife_rank`,
-      [id],
-    ),
-    e.q(
-      `SELECT ${BRIEF}, pc.relation_type, pc.marriage_id,
-              other.id AS other_parent_id, other.full_name AS other_parent_name
-         FROM parent_child pc
-         JOIN members m ON m.id = pc.child_id
-         LEFT JOIN parent_child opc ON opc.child_id = pc.child_id AND opc.parent_id <> pc.parent_id
-         LEFT JOIN members other ON other.id = opc.parent_id
-        WHERE pc.parent_id = $1
-        ORDER BY m.birth_order NULLS LAST, m.birth_date NULLS LAST, m.birth_year NULLS LAST, m.id`,
-      [id],
-    ),
-    member.lineageParentId
-      ? e.q(
-          `SELECT ${BRIEF} FROM members m WHERE m.lineage_parent_id = $1 AND m.id <> $2
-            ORDER BY m.birth_order NULLS LAST, m.birth_date NULLS LAST, m.id`,
-          [member.lineageParentId, id],
-        )
-      : [],
-    e.one(`SELECT branch_id, branch_name FROM v_member_branch WHERE member_id = $1`, [id]),
-    member.path
-      ? e.q(`SELECT ${BRIEF} FROM members m WHERE m.path @> $1::ltree AND m.id <> $2 ORDER BY nlevel(m.path)`, [member.path, id])
-      : [],
-  ]);
-  return { ...member, parents, spouses, children, siblings, ancestors, branch };
+  // Gộp các nhóm quan hệ vào cùng một snapshot và một lượt gọi PostgreSQL.
+  const detail = await e.one(
+    `SELECT target.*, target.path::text AS path,
+            ARRAY(
+              SELECT row_to_json(parent) FROM (
+                SELECT ${BRIEF}, pc.parent_role, pc.relation_type
+                  FROM parent_child pc JOIN members m ON m.id = pc.parent_id
+                 WHERE pc.child_id = target.id
+                 ORDER BY pc.parent_role
+              ) parent
+            ) AS parents,
+            ARRAY(
+              SELECT row_to_json(spouse) FROM (
+                SELECT ${BRIEF}, g.id AS marriage_id, g.wife_rank, g.marriage_order, g.status AS marriage_status,
+                       g.start_year, g.start_date, g.end_date, g.note AS marriage_note
+                  FROM marriages g
+                  JOIN members m ON m.id = CASE WHEN g.husband_id = target.id THEN g.wife_id ELSE g.husband_id END
+                 WHERE g.husband_id = target.id OR g.wife_id = target.id
+                 ORDER BY g.marriage_order, g.wife_rank
+              ) spouse
+            ) AS spouses,
+            ARRAY(
+              SELECT row_to_json(child) FROM (
+                SELECT ${BRIEF}, pc.relation_type, pc.marriage_id,
+                       other.id AS other_parent_id, other.full_name AS other_parent_name
+                  FROM parent_child pc
+                  JOIN members m ON m.id = pc.child_id
+                  LEFT JOIN parent_child opc ON opc.child_id = pc.child_id AND opc.parent_id <> pc.parent_id
+                  LEFT JOIN members other ON other.id = opc.parent_id
+                 WHERE pc.parent_id = target.id
+                 ORDER BY m.birth_order NULLS LAST, m.birth_date NULLS LAST, m.birth_year NULLS LAST, m.id
+              ) child
+            ) AS children,
+            ARRAY(
+              SELECT row_to_json(sibling) FROM (
+                SELECT ${BRIEF} FROM members m
+                 WHERE m.lineage_parent_id = target.lineage_parent_id AND m.id <> target.id
+                 ORDER BY m.birth_order NULLS LAST, m.birth_date NULLS LAST, m.id
+              ) sibling
+            ) AS siblings,
+            ARRAY(
+              SELECT row_to_json(ancestor) FROM (
+                SELECT ${BRIEF} FROM members m
+                 WHERE m.path @> target.path AND m.id <> target.id
+                 ORDER BY nlevel(m.path)
+              ) ancestor
+            ) AS ancestors,
+            (SELECT row_to_json(branch) FROM (
+               SELECT branch_id, branch_name FROM v_member_branch WHERE member_id = target.id
+             ) branch) AS branch
+       FROM members target
+      WHERE target.id = $1`,
+    [id],
+  );
+  if (!detail) throw new HttpError(404, 'Không tìm thấy thành viên');
+  const { parents, spouses, children, siblings, ancestors, branch, ...member } = detail;
+  return {
+    ...member,
+    parents: parents.map(toCamel),
+    spouses: spouses.map(toCamel),
+    children: children.map(toCamel),
+    siblings: siblings.map(toCamel),
+    ancestors: ancestors.map(toCamel),
+    branch: toCamel(branch),
+  };
 }
 
 // ---------------------------------------------------------------------------

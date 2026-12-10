@@ -56,8 +56,12 @@ r.get('/members', requireRead, async (req, res) => {
 
 // GET /api/members/:id – chi tiết: tiểu sử, cha mẹ, vợ/chồng, các con, anh chị em, tổ tiên
 r.get('/members/:id', requireRead, async (req, res) => {
-  const detail = await getMemberDetail(db, intParam(req.params.id));
-  if (req.user) detail.canSuggest = await isInUserScope(db, req.user, detail.id);
+  const id = intParam(req.params.id);
+  const [detail, canSuggest] = await Promise.all([
+    getMemberDetail(db, id),
+    req.user ? isInUserScope(db, req.user, id) : undefined,
+  ]);
+  if (req.user) detail.canSuggest = canSuggest;
   res.json(detail);
 });
 
