@@ -128,6 +128,7 @@ export function startBackupSchedule() {
 
 r.get('/backup/status', requirePerm('backup:download'), async (req, res) => {
   const page = z.coerce.number().int().min(1).max(100_000).default(1).parse(req.query.page);
+  const kind = z.enum(['all', 'automatic']).default('all').parse(req.query.kind);
   const [counts, records, latest, cloud] = await Promise.all([
     db.one(`SELECT
       (SELECT count(*) FROM members) AS members,
@@ -135,8 +136,9 @@ r.get('/backup/status', requirePerm('backup:download'), async (req, res) => {
       (SELECT count(*) FROM marriages) AS marriages,
       (SELECT count(*) FROM branches) AS branches`),
     db.q(`SELECT id, filename, size_bytes, created_at, scheduled_for, inline_contents IS NOT NULL AS safety FROM genealogy_backups
+          WHERE ($3::boolean = false OR scheduled_for IS NOT NULL)
           ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`,
-      [BACKUP_PAGE_SIZE + 1, (page - 1) * BACKUP_PAGE_SIZE]),
+      [BACKUP_PAGE_SIZE + 1, (page - 1) * BACKUP_PAGE_SIZE, kind === 'automatic']),
     db.one(`SELECT created_at FROM genealogy_backups WHERE inline_contents IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`),
     loadCloudinary().then(() => true, () => false),
   ]);
